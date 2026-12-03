@@ -33,6 +33,7 @@ function argValue(name, fallback) {
 }
 const ENDPOINT = argValue('--url', 'https://openstars-emulator.vercel.app/api/transcribe');
 const TIMEOUT_S = Number(argValue('--timeout', '45'));
+const FORCE_PROVIDER = argValue('--provider', '');
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const AUDIO_DIR = path.join(ROOT, 'public', 'audio', 'tutorial');
@@ -71,6 +72,7 @@ async function fetchWithTimeout(url, options, timeoutS) {
 
 console.log(`[provider-test] Endpoint: ${ENDPOINT}`);
 console.log(`[provider-test] Timeout per request: ${TIMEOUT_S}s`);
+if (FORCE_PROVIDER) console.log(`[provider-test] Forcing provider: ${FORCE_PROVIDER} (must be configured on the server)`);
 
 let provider = null;
 try {
@@ -98,7 +100,7 @@ for (const clip of CLIPS) {
     const r = await fetchWithTimeout(ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ audioBase64, mimeType: 'audio/webm', callsigns: ACTIVE_CALLSIGNS }),
+      body: JSON.stringify({ audioBase64, mimeType: 'audio/webm', callsigns: ACTIVE_CALLSIGNS, ...(FORCE_PROVIDER ? { provider: FORCE_PROVIDER } : {}) }),
     }, TIMEOUT_S);
     const transcript = r.body?.transcript ?? '';
     if (clip.callsign) {
@@ -122,5 +124,5 @@ for (const clip of CLIPS) {
 
 fs.rmSync(tmp, { recursive: true, force: true });
 const callsignClips = CLIPS.filter((c) => c.callsign).length;
-console.log(`\n[provider-test] Provider "${provider}": ${callsignClips - failures}/${callsignClips} callsign clips passed.`);
+console.log(`\n[provider-test] Provider "${FORCE_PROVIDER || provider}": ${callsignClips - failures}/${callsignClips} callsign clips passed.`);
 process.exit(failures ? 1 : 0);

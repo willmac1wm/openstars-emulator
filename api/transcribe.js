@@ -8,7 +8,9 @@
  *   3. GEMINI_API_KEY    → Gemini 2.5 Flash audio (~500 ms)
  *
  * GET  /api/transcribe → { available, provider }
- * POST /api/transcribe → { audioBase64, mimeType, callsigns } → { transcript, provider, latencyMs }
+ * POST /api/transcribe → { audioBase64, mimeType, callsigns, provider? } → { transcript, provider, latencyMs }
+ * The optional `provider` field forces that provider to be tried first
+ * (comparison testing); omit it for the normal preference order.
  */
 
 const AIRLINE_NAMES = {
@@ -184,7 +186,7 @@ export default async function handler(req, res) {
     return;
   }
 
-  const { audioBase64, mimeType = 'audio/webm', callsigns = [] } = req.body || {};
+  const { audioBase64, mimeType = 'audio/webm', callsigns = [], provider: requestedProvider } = req.body || {};
   if (!audioBase64 || typeof audioBase64 !== 'string') {
     res.status(400).json({ error: 'Missing audioBase64' });
     return;
@@ -201,8 +203,15 @@ export default async function handler(req, res) {
   // Fallback chain: try each configured provider in order. A provider that
   // times out or errors no longer hangs or kills the request when another
   // key is configured; the response names the provider that actually answered.
+  // A `provider` field in the request body (used by the provider comparison
+  // test) tries that provider first when it is configured — production
+  // callers never send it, so their order is unchanged.
+  const chain = configuredProviders();
+  if (requestedProvider && chain.includes(requestedProvider)) {
+    chain.sort((a, b) => (a === requestedProvider ? -1 : b === requestedProvider ? 1 : 0));
+  }
   const errors = [];
-  for (const candidate of configuredProviders()) {
+  for (const candidate of chain) {
     try {
       let transcript = '';
       if (candidate === 'groq') {
