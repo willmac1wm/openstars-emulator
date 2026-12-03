@@ -121,6 +121,25 @@ describe('parseSpokenClearance', () => {
     expect(parseSpokenClearance('American four twenty one fly heading three six zero', scope).command).toBe('AAL421 H360');
   });
 
+  it('parses headings spoken digit-by-digit: zero two zero and three three zero', () => {
+    expect(parseSpokenClearance('American four twenty one turn left heading zero two zero', scope).command).toBe('AAL421 TL020');
+    expect(parseSpokenClearance('American four twenty one turn right heading three three zero', scope).command).toBe('AAL421 TR330');
+    expect(parseSpokenClearance('United one two three fly heading three three zero', scope).command).toBe('UAL123 H330');
+    expect(parseSpokenClearance('United one two three fly heading zero two zero', scope).command).toBe('UAL123 H020');
+  });
+
+  it('parses headings in group form and in the numeric form Groq returns', () => {
+    expect(parseSpokenClearance('American 421 turn left heading three thirty', scope).command).toBe('AAL421 TL330');
+    expect(parseSpokenClearance('American 421 turn left heading zero twenty', scope).command).toBe('AAL421 TL020');
+    expect(parseSpokenClearance('American 421 turn left heading 330', scope).command).toBe('AAL421 TL330');
+    expect(parseSpokenClearance('American 421 turn left heading 020', scope).command).toBe('AAL421 TL020');
+  });
+
+  it('parses speeds spoken digit-by-digit', () => {
+    expect(parseSpokenClearance('Southwest eight ninety increase speed to three three zero knots', scope).command).toBe('SWA890 S330');
+    expect(parseSpokenClearance('Southwest eight ninety reduce speed to two five zero knots', scope).command).toBe('SWA890 S250');
+  });
+
   it('parses natural ATC commands: proceed direct gate, relative turns, and present heading', () => {
     expect(parseSpokenClearance('American 421 proceed direct south', scope).command).toBe('AAL421 DIRECT SOU');
     expect(parseSpokenClearance('United 123 direct west', scope).command).toBe('UAL123 DIRECT WES');

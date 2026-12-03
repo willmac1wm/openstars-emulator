@@ -16,6 +16,16 @@ const REPAIRS: Array<[RegExp, string]> = [
   [/\bdella\b/g, 'delta'],
   [/\bsouth\s+west\b/g, 'southwest'],
   [/\bjet\s+blue\b/g, 'jetblue'],
+  // Telephony names the recognizer splits in two (Dec 2026 callsign fix)
+  [/\bspeed\s+bird\b/g, 'speedbird'],
+  [/\bbrick\s+yard\b/g, 'brickyard'],
+  [/\bsky\s+west\b/g, 'skywest'],
+  [/\bwest\s+jet\b/g, 'westjet'],
+  [/\bblue\s+streak\b/g, 'blue streak'],
+  [/\bamerican\s+airlines?\b/g, 'american'],
+  [/\bdelta\s+airlines?\b/g, 'delta'],
+  [/\bsouthwest\s+airlines?\b/g, 'southwest'],
+  [/\balaska\s+airlines?\b/g, 'alaska'],
 
   // Altitude verbs — "send and maintenance" → "descend and maintain"
   [/\bthe\s+send\b/g, 'descend'],

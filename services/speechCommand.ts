@@ -1,5 +1,6 @@
 import { Aircraft } from '../types';
 import { repairAtcTranscript, scoreAtcTranscript } from './atcSpeechNormalize';
+import { snapCallsign } from './callsignSnap';
 import { AIRLINE_TELEPHONY, speakAltitudeHundreds, speakCallsign, speakDigits, speakHeading, speakKnots } from './phraseology';
 
 /** Auto-issue when scored confidence is at or above this; otherwise leave in the command line. */
@@ -301,6 +302,16 @@ export function fuzzyMatchCallsign(
     const matches = aircraft.filter((ac) => ac.callsign.startsWith(icao === 'MEDEVAC' ? 'MEDEVAC' : icao));
     if (matches.length === 1) return { kind: 'match', callsign: matches[0].callsign, confidence: 0.8 };
     if (matches.length > 1) return { kind: 'ambiguous', candidates: matches.map((a) => a.callsign) };
+  }
+
+  // Last resort: snap a garbled callsign (dropped digit, split telephony
+  // name) to the one clear winner on the active traffic list.
+  const snapped = snapCallsign(spoken, aircraft);
+  if (snapped.kind === 'match') {
+    return { kind: 'match', callsign: snapped.callsign, confidence: snapped.confidence };
+  }
+  if (snapped.kind === 'ambiguous') {
+    return { kind: 'ambiguous', candidates: snapped.candidates };
   }
 
   return { kind: 'none' };

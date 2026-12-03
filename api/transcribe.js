@@ -47,11 +47,42 @@ function buildAtcPrompt(callsigns) {
   ].filter(Boolean).join(' ');
 }
 
+// Give the function room for one provider timeout + one fallback attempt.
+export const config = { maxDuration: 60 };
+
+/**
+ * Every upstream call gets a hard timeout. Without one, a hanging provider
+ * (seen live Dec 3 2026: Groq POSTs never returned, while GET answered in
+ * ~2s) hangs Push-to-Talk forever — the client had no timeout either.
+ */
+const PROVIDER_TIMEOUT_MS = 12_000;
+
+async function fetchWithTimeout(url, options, timeoutMs = PROVIDER_TIMEOUT_MS) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      throw new Error(`Provider timed out after ${timeoutMs} ms`);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** All configured providers, in preference order — used as a fallback chain. */
+function configuredProviders() {
+  const list = [];
+  if (process.env.GROQ_API_KEY) list.push('groq');
+  if (process.env.DEEPGRAM_API_KEY) list.push('deepgram');
+  if (process.env.GEMINI_API_KEY) list.push('gemini');
+  return list;
+}
+
 function detectProvider() {
-  if (process.env.GROQ_API_KEY) return 'groq';
-  if (process.env.DEEPGRAM_API_KEY) return 'deepgram';
-  if (process.env.GEMINI_API_KEY) return 'gemini';
-  return null;
+  return configuredProviders()[0] ?? null;
 }
 
 async function transcribeWithGroq(buffer, mimeType, callsigns) {
@@ -63,7 +94,7 @@ async function transcribeWithGroq(buffer, mimeType, callsigns) {
   form.append('temperature', '0');
   form.append('prompt', buildAtcPrompt(callsigns));
 
-  const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+  const res = await fetchWithTimeout('https://api.groq.com/openai/v1/audio/transcriptions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}` },
     body: form,
@@ -88,7 +119,7 @@ async function transcribeWithDeepgram(buffer, mimeType, callsigns) {
     const expanded = expandCallsign(cs);
     if (expanded) params.append('keywords', `${expanded}:2`);
   }
-  const res = await fetch(`https://api.deepgram.com/v1/listen?${params.toString()}`, {
+  const res = await fetchWithTimeout(`https://api.deepgram.com/v1/listen?${params.toString()}`, {
     method: 'POST',
     headers: {
       Authorization: `Token ${process.env.DEEPGRAM_API_KEY}`,
@@ -106,7 +137,7 @@ async function transcribeWithDeepgram(buffer, mimeType, callsigns) {
 
 async function transcribeWithGemini(audioBase64, mimeType, callsigns) {
   const prompt = `${buildAtcPrompt(callsigns)} Transcribe ONLY the exact spoken words as plain text with no quotes or commentary. If silent, return empty string.`;
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(process.env.GEMINI_API_KEY)}`,
     {
       method: 'POST',
@@ -167,25 +198,33 @@ export default async function handler(req, res) {
   }
 
   const t0 = Date.now();
-  try {
-    let transcript = '';
-    if (provider === 'groq') {
-      transcript = await transcribeWithGroq(buffer, cleanMime, callsigns);
-    } else if (provider === 'deepgram') {
-      transcript = await transcribeWithDeepgram(buffer, cleanMime, callsigns);
-    } else {
-      transcript = await transcribeWithGemini(audioBase64, cleanMime, callsigns);
+  // Fallback chain: try each configured provider in order. A provider that
+  // times out or errors no longer hangs or kills the request when another
+  // key is configured; the response names the provider that actually answered.
+  const errors = [];
+  for (const candidate of configuredProviders()) {
+    try {
+      let transcript = '';
+      if (candidate === 'groq') {
+        transcript = await transcribeWithGroq(buffer, cleanMime, callsigns);
+      } else if (candidate === 'deepgram') {
+        transcript = await transcribeWithDeepgram(buffer, cleanMime, callsigns);
+      } else {
+        transcript = await transcribeWithGemini(audioBase64, cleanMime, callsigns);
+      }
+      res.status(200).json({
+        transcript,
+        provider: candidate,
+        latencyMs: Date.now() - t0,
+      });
+      return;
+    } catch (err) {
+      errors.push(`${candidate}: ${err instanceof Error ? err.message : 'failed'}`);
     }
-    res.status(200).json({
-      transcript,
-      provider,
-      latencyMs: Date.now() - t0,
-    });
-  } catch (err) {
-    res.status(502).json({
-      error: err instanceof Error ? err.message : 'Transcription failed',
-      provider,
-      latencyMs: Date.now() - t0,
-    });
   }
+  res.status(502).json({
+    error: errors.join(' · ') || 'Transcription failed',
+    provider,
+    latencyMs: Date.now() - t0,
+  });
 }

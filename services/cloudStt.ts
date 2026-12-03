@@ -211,15 +211,25 @@ export async function stopCloudSttAndTranscribe(
   const t0 = performance.now();
   try {
     const audioBase64 = await blobToBase64(blob);
-    const res = await fetch('/api/transcribe', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        audioBase64,
-        mimeType: recordedMime,
-        callsigns,
-      }),
-    });
+    // Hard 15s cap: a hanging cloud provider must fall back to the browser
+    // mic, never leave Push-to-Talk spinning forever (live Groq hang, Dec 3 2026).
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15_000);
+    let res: Response;
+    try {
+      res = await fetch('/api/transcribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audioBase64,
+          mimeType: recordedMime,
+          callsigns,
+        }),
+        signal: ctrl.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
     const data = await res.json().catch(() => ({}));
     const latency = Math.round(performance.now() - t0);
     if (!res.ok) {
@@ -236,7 +246,9 @@ export async function stopCloudSttAndTranscribe(
   } catch (err) {
     setRuntime({
       lastLatencyMs: Math.round(performance.now() - t0),
-      error: err instanceof Error ? err.message : 'Network error',
+      error: err instanceof Error && err.name === 'AbortError'
+        ? 'Cloud speech timed out'
+        : err instanceof Error ? err.message : 'Network error',
     });
     return null;
   }
