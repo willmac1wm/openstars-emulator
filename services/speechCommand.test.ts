@@ -135,6 +135,23 @@ describe('parseSpokenClearance', () => {
     expect(parseSpokenClearance('American 421 turn left heading 020', scope).command).toBe('AAL421 TL020');
   });
 
+  it('parses altitudes in FAA digit form: one one / one zero / niner thousand', () => {
+    expect(parseSpokenClearance('American four twenty one climb and maintain one one thousand', scope).command).toBe('AAL421 A110');
+    expect(parseSpokenClearance('American four twenty one climb and maintain one zero thousand', scope).command).toBe('AAL421 A100');
+    expect(parseSpokenClearance('American four twenty one descend and maintain niner thousand', scope).command).toBe('AAL421 A090');
+  });
+
+  it('repairs "ninety thousand" to niner thousand (9,000), never 90,000', () => {
+    // A lone tens word before "thousand" is a garbled/sloppy digit:
+    // thousands are always spoken digit-by-digit in this airspace, and
+    // 20,000+ would be a flight level, not "twenty thousand".
+    expect(parseSpokenClearance('American four twenty one descend and maintain ninety thousand', scope).command).toBe('AAL421 A090');
+    expect(spokenAltitudeToHundreds(['ninety', 'thousand'])).toBe('90');
+    expect(spokenAltitudeToHundreds(['one', 'one', 'thousand'])).toBe('110');
+    expect(spokenAltitudeToHundreds(['one', 'zero', 'thousand'])).toBe('100');
+    expect(spokenAltitudeToHundreds(['niner', 'thousand'])).toBe('90');
+  });
+
   it('parses speeds spoken digit-by-digit', () => {
     expect(parseSpokenClearance('Southwest eight ninety increase speed to three three zero knots', scope).command).toBe('SWA890 S330');
     expect(parseSpokenClearance('Southwest eight ninety reduce speed to two five zero knots', scope).command).toBe('SWA890 S250');

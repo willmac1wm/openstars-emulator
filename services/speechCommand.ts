@@ -179,7 +179,14 @@ export function spokenAltitudeToHundreds(words: string[]): string | null {
   const thousandMatch = joined.match(/^(.*)\s+thousand(?:\s+(.*))?$/);
   if (thousandMatch) {
     const leftWords = tokenize(thousandMatch[1]);
-    const left = spokenDigitsSequence(leftWords) || spokenGroupNumber(leftWords);
+    // A lone tens word before "thousand" ("ninety thousand") is a garbled
+    // digit, not ninety thousand feet: thousands are spoken digit-by-digit
+    // ("niner thousand" = 9,000), and 20,000+ is a flight level. Map the
+    // tens word to its single digit so it can never become A900.
+    const loneTens = leftWords.length === 1 ? TENS[leftWords[0]] : undefined;
+    const left = loneTens !== undefined
+      ? String(loneTens / 10)
+      : spokenDigitsSequence(leftWords) || spokenGroupNumber(leftWords);
     if (!left) return null;
     let hundredDigit = 0;
     if (thousandMatch[2]) {
