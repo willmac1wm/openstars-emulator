@@ -98,7 +98,10 @@ describe('pilot voice preload helpers', () => {
 
     const ret = speakPilot('Turn left heading two seven zero, American four twenty-one', 'AAL421');
     expect(ret).toBeUndefined();
-    await vi.waitFor(() => expect(speak).toHaveBeenCalled());
+    // speakPilot also kicks off the background Kokoro engine load, whose
+    // heavy dynamic import can starve timers under full-suite parallel load;
+    // the default 1s waitFor timeout made this test flaky (Run 7, 2026-12-09).
+    await vi.waitFor(() => expect(speak).toHaveBeenCalled(), { timeout: 5_000, interval: 50 });
     const utter = speak.mock.calls[0][0] as { text: string };
     expect(utter.text).toContain('Turn left');
   });
@@ -109,7 +112,7 @@ describe('pilot voice preload helpers', () => {
     stubSpeech(speak, [{ name: 'Google US English', lang: 'en-US' }] as unknown as SpeechSynthesisVoice[]);
 
     speakPilot('Climb and maintain five thousand, Delta four fifty six', 'DAL456');
-    await vi.waitFor(() => expect(speak).toHaveBeenCalled());
+    await vi.waitFor(() => expect(speak).toHaveBeenCalled(), { timeout: 5_000, interval: 50 });
   });
 
   it('splits readbacks into short chunks for streamed natural playback', () => {
@@ -130,7 +133,7 @@ describe('pilot voice preload helpers', () => {
     stubSpeech(speak, voices);
 
     speakPilot('Turn right heading zero niner zero, United one twenty', 'UAL120');
-    await vi.waitFor(() => expect(speak).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(speak).toHaveBeenCalledTimes(1), { timeout: 5_000, interval: 50 });
     const utter = speak.mock.calls[0][0] as FakeUtterance;
     expect(utter.voice?.name).toBe('Samantha (Enhanced)');
   });
